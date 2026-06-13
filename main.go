@@ -3,6 +3,7 @@ package main
 import (
 	"pixelpet/backup"
 	"pixelpet/brain"
+	"pixelpet/editor"
 	"pixelpet/pet"
 	"pixelpet/render"
 	"flag"
@@ -34,8 +35,16 @@ func main() {
 		customFlag   = flag.String("custom", "", "自定义图路径(--sprite=custom 时)")
 		ticksFlag    = flag.Int("ticks", 5, "无图形演示:模拟多少个 tick 后退出")
 		headlessFlag = flag.Bool("headless", false, "无图形演示模式(不打开窗口)")
+		editorFlag   = flag.Bool("editor", false, "启动像素编辑器(浏览器中画宠物)")
 	)
 	flag.Parse()
+
+	if *editorFlag {
+		if err := editor.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, "编辑器退出:", err)
+		}
+		return
+	}
 
 	cfg, err := backup.LoadConfig()
 	if err != nil {
@@ -70,12 +79,16 @@ func main() {
 	fmt.Printf("渲染模式: %s | 生命阶段: %s | 进化形态: %s\n",
 		renderer.Mode(), save.Stats.LifeStage(), save.EvolutionForm())
 
-	// --- 久别重逢台词 ---
-	greeting := mind.Speak(brain.Context{
-		Save: save, Trigger: brain.TriggerGreeting,
-		OfflineMsg: offlineMsg, Hour: now.Hour(),
-	})
-	fmt.Printf("\n【%s】%s\n\n", save.Identity.Name, greeting)
+	// --- 久别重逢台词(死亡时跳过正常问候)---
+	if save.Stats.Alive {
+		greeting := mind.Speak(brain.Context{
+			Save: save, Trigger: brain.TriggerGreeting,
+			OfflineMsg: offlineMsg, Hour: now.Hour(),
+		})
+		fmt.Printf("\n【%s】%s\n\n", save.Identity.Name, greeting)
+	} else {
+		fmt.Printf("\n【%s】已经离开了…… (享年 %d 天)\n\n", save.Identity.Name, save.Stats.AgeDays)
+	}
 
 	// --- 运行循环 ---
 	if *headlessFlag || *spriteFlag == "ascii" {

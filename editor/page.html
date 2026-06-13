@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PixelPet 像素编辑器</title>
+<style>
+:root {
+  --bg: #FFF8F0; --card: #FFFFFF; --outline: #6B4B3A; --text: #4A3428;
+  --accent: #FFA070; --accent2: #FF6080; --btn: #FFE8D8; --btn-hover: #FFD0B8;
+  --grid: #E8E0D8; --selected: #FF9070;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.header { text-align:center; padding:16px; background:linear-gradient(135deg,#FFE0C8,#FFD0E0);
+  border-bottom:2px solid var(--outline); }
+.header h1 { font-size:22px; color:var(--outline); }
+.header p { font-size:13px; color:#8A7060; margin-top:4px; }
+.main { display:flex; gap:20px; padding:20px; max-width:900px; margin:0 auto; flex-wrap:wrap; justify-content:center; }
+.editor-panel { background:var(--card); border-radius:12px; padding:16px;
+  box-shadow:0 2px 12px rgba(107,75,58,.12); }
+.preview-panel { background:var(--card); border-radius:12px; padding:16px;
+  box-shadow:0 2px 12px rgba(107,75,58,.12); width:200px; }
+.canvas-wrap { position:relative; display:inline-block; border:2px solid var(--outline); border-radius:4px;
+  cursor:crosshair; }
+#editor { display:block; image-rendering:pixelated; }
+.section-title { font-size:13px; font-weight:600; color:var(--outline); margin:12px 0 6px; }
+.preview-box { width:160px; height:160px; margin:0 auto; border:1px solid var(--grid);
+  border-radius:8px; background:repeating-conic-gradient(#F0E8E0 0% 25%,#FFF8F0 0% 50%) 0/16px 16px;
+  display:flex; align-items:center; justify-content:center; }
+#preview { image-rendering:pixelated; }
+#behavior-label { text-align:center; font-size:12px; color:#A08070; margin-top:6px; }
+.tools { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+.tool-btn { border:2px solid transparent; background:var(--btn); border-radius:8px; padding:6px 10px;
+  font-size:13px; cursor:pointer; transition:all .15s; user-select:none; }
+.tool-btn:hover { background:var(--btn-hover); }
+.tool-btn.active { border-color:var(--selected); background:#FFF0E8; }
+.tool-btn.action { background:#F0E8FF; }
+.tool-btn.action:hover { background:#E0D0FF; }
+.tool-btn.danger { background:#FFE0E0; }
+.tool-btn.danger:hover { background:#FFD0D0; }
+.palette { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.palette-group { display:flex; gap:3px; margin-right:8px; align-items:center; }
+.palette-group-label { font-size:11px; color:#A08070; writing-mode:vertical-rl; margin-right:2px; }
+.swatch { width:22px; height:22px; border-radius:4px; cursor:pointer; border:2px solid transparent;
+  transition:transform .1s; }
+.swatch:hover { transform:scale(1.2); }
+.swatch.active { border-color:var(--outline); box-shadow:0 0 0 2px var(--accent); }
+.swatch-transparent { background:repeating-conic-gradient(#DDD 0% 25%,#FFF 0% 50%) 0/8px 8px; }
+.current-color { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.current-swatch { width:28px; height:28px; border-radius:6px; border:2px solid var(--outline); }
+#custom-color { border:2px solid var(--grid); border-radius:4px; height:28px; padding:0; cursor:pointer; }
+.bottom-bar { display:flex; gap:8px; margin-top:14px; justify-content:center; flex-wrap:wrap; }
+.big-btn { border:none; border-radius:10px; padding:10px 20px; font-size:14px; font-weight:600;
+  cursor:pointer; transition:all .15s; }
+.big-btn.primary { background:linear-gradient(135deg,#FFA070,#FF8060); color:#FFF; }
+.big-btn.primary:hover { background:linear-gradient(135deg,#FF9060,#FF7050); transform:translateY(-1px); }
+.big-btn.secondary { background:var(--btn); color:var(--text); }
+.big-btn.secondary:hover { background:var(--btn-hover); }
+.templates { display:flex; gap:6px; margin-top:6px; }
+.toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); background:var(--outline);
+  color:#FFF; padding:10px 24px; border-radius:20px; font-size:14px; opacity:0;
+  transition:opacity .3s; pointer-events:none; z-index:99; }
+.toast.show { opacity:1; }
+.coords { font-size:11px; color:#B0A090; text-align:right; height:16px; margin-top:2px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>PixelPet 像素编辑器</h1>
+  <p>画一只属于你的桌面宠物 (32 x 32)</p>
+</div>
+<div class="main">
+  <div class="editor-panel">
+    <div class="canvas-wrap"><canvas id="editor" width="448" height="448"></canvas></div>
+    <div class="coords" id="coords"></div>
+    <div class="tools">
+      <button class="tool-btn active" data-tool="pencil">&#9998; 画笔</button>
+      <button class="tool-btn" data-tool="eraser">&#9003; 橡皮</button>
+      <button class="tool-btn" data-tool="fill">&#9681; 填充</button>
+      <button class="tool-btn" data-tool="picker">&#9673; 取色</button>
+      <span style="width:1px;height:20px;background:var(--grid);margin:0 4px"></span>
+      <button class="tool-btn" data-tool="mirror" id="mirror-btn">&#9707; 镜像</button>
+      <span style="width:1px;height:20px;background:var(--grid);margin:0 4px"></span>
+      <button class="tool-btn action" onclick="undo()">&#8630; 撤销</button>
+      <button class="tool-btn action" onclick="redo()">&#8631; 重做</button>
+    </div>
+    <div class="section-title">调色板</div>
+    <div class="palette" id="palette"></div>
+    <div class="current-color">
+      <span style="font-size:12px">当前:</span>
+      <div class="current-swatch" id="cur-swatch"></div>
+      <input type="color" id="custom-color" value="#FFF0E0" title="自定义颜色">
+      <span id="cur-hex" style="font-size:12px;color:#A08070">#FFF0E0</span>
+    </div>
+  </div>
+  <div class="preview-panel">
+    <div class="section-title">动画预览</div>
+    <div class="preview-box"><canvas id="preview" width="128" height="128"></canvas></div>
+    <div id="behavior-label">待机</div>
+    <div class="section-title">模板</div>
+    <div class="templates">
+      <button class="tool-btn" onclick="loadTemplate('blob')">&#9679; 圆球</button>
+      <button class="tool-btn" onclick="loadTemplate('cat')">&#128049; 猫咪</button>
+      <button class="tool-btn" onclick="loadTemplate('slime')">&#9724; 史莱姆</button>
+    </div>
+    <div class="bottom-bar" style="flex-direction:column;margin-top:20px">
+      <button class="big-btn primary" onclick="saveToServer()">&#128190; 保存到宠物</button>
+      <button class="big-btn secondary" onclick="downloadPNG()">&#128229; 下载 PNG</button>
+      <button class="big-btn secondary danger" onclick="clearCanvas()">&#128465; 清空</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const SIZE = 32, CELL = 14, PV_SCALE = 4;
+const editorEl = document.getElementById('editor');
+const editorCtx = editorEl.getContext('2d');
+const previewEl = document.getElementById('preview');
+const previewCtx = previewEl.getContext('2d');
+const dataCanvas = document.createElement('canvas');
+dataCanvas.width = SIZE; dataCanvas.height = SIZE;
+const dataCtx = dataCanvas.getContext('2d', { willReadFrequently: true });
+
+let color = [255,240,224,255];
+let tool = 'pencil';
+let mirror = false;
+let drawing = false;
+let lastPx = -1, lastPy = -1;
+let history = [];
+let hIdx = -1;
+
+// --- Palette ---
+const PALETTE = [
+  {label:'肤',colors:['#FFF0E0','#FFE0C0','#FFDAB0','#F0C090','#D0A070']},
+  {label:'柔',colors:['#FFD0D0','#FFB0B0','#FFC8A0','#FFE8A0','#D0F0D0','#A0E0FF','#C8B8FF','#FFD0E8']},
+  {label:'亮',colors:['#FFA070','#FF6080','#FFD700','#60D0FF','#80FFA0','#CCE5FF']},
+  {label:'深',colors:['#6B4B3A','#2C1A10','#000000','#808080','#FFFFFF']},
+];
+
+function initPalette() {
+  const el = document.getElementById('palette');
+  // transparent swatch
+  const ts = document.createElement('div');
+  ts.className = 'swatch swatch-transparent';
+  ts.title = '透明 (橡皮)';
+  ts.onclick = () => { color = [0,0,0,0]; updateCurrentColor(); };
+  el.appendChild(ts);
+  for (const g of PALETTE) {
+    const gd = document.createElement('div');
+    gd.className = 'palette-group';
+    const lb = document.createElement('div');
+    lb.className = 'palette-group-label';
+    lb.textContent = g.label;
+    gd.appendChild(lb);
+    for (const c of g.colors) {
+      const s = document.createElement('div');
+      s.className = 'swatch';
+      s.style.background = c;
+      s.title = c;
+      s.onclick = () => { color = hexToRGBA(c); updateCurrentColor(); };
+      gd.appendChild(s);
+    }
+    el.appendChild(gd);
+  }
+}
+
+function hexToRGBA(hex) {
+  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+  return [r,g,b,255];
+}
+function rgbaToHex(r,g,b) { return '#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join(''); }
+
+function updateCurrentColor() {
+  const sw = document.getElementById('cur-swatch');
+  const hx = document.getElementById('cur-hex');
+  if (color[3] === 0) {
+    sw.style.background = 'repeating-conic-gradient(#DDD 0% 25%,#FFF 0% 50%) 0/8px 8px';
+    hx.textContent = '透明';
+  } else {
+    const hex = rgbaToHex(color[0],color[1],color[2]);
+    sw.style.background = hex;
+    hx.textContent = hex;
+  }
+  document.querySelectorAll('.swatch').forEach(s => {
+    s.classList.toggle('active', s.style.background === sw.style.background);
+  });
+}
+
+document.getElementById('custom-color').addEventListener('input', e => {
+  color = hexToRGBA(e.target.value);
+  updateCurrentColor();
+});
+
+// --- Tool Buttons ---
+document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const t = btn.dataset.tool;
+    if (t === 'mirror') {
+      mirror = !mirror;
+      btn.classList.toggle('active', mirror);
+      return;
+    }
+    tool = t;
+    document.querySelectorAll('.tool-btn[data-tool]').forEach(b => {
+      if (b.dataset.tool !== 'mirror') b.classList.remove('active');
+    });
+    btn.classList.add('active');
+  });
+});
+
+// --- Canvas Drawing ---
+function getPixel(x, y) {
+  const d = dataCtx.getImageData(x, y, 1, 1).data;
+  return [d[0], d[1], d[2], d[3]];
+}
+
+function setPixel(x, y, rgba) {
+  if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return;
+  const id = dataCtx.createImageData(1, 1);
+  id.data[0] = rgba[0]; id.data[1] = rgba[1]; id.data[2] = rgba[2]; id.data[3] = rgba[3];
+  dataCtx.putImageData(id, x, y);
+}
+
+function applyTool(px, py) {
+  if (tool === 'pencil') {
+    setPixel(px, py, color);
+    if (mirror) setPixel(SIZE - 1 - px, py, color);
+  } else if (tool === 'eraser') {
+    setPixel(px, py, [0,0,0,0]);
+    if (mirror) setPixel(SIZE - 1 - px, py, [0,0,0,0]);
+  }
+}
+
+function floodFill(sx, sy) {
+  const target = getPixel(sx, sy);
+  if (colEq(target, color)) return;
+  const imgData = dataCtx.getImageData(0, 0, SIZE, SIZE);
+  const d = imgData.data;
+  const queue = [[sx, sy]];
+  const visited = new Uint8Array(SIZE * SIZE);
+  while (queue.length > 0) {
+    const [x, y] = queue.shift();
+    if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) continue;
+    const i = y * SIZE + x;
+    if (visited[i]) continue;
+    visited[i] = 1;
+    const off = i * 4;
+    if (d[off]!==target[0]||d[off+1]!==target[1]||d[off+2]!==target[2]||d[off+3]!==target[3]) continue;
+    d[off]=color[0]; d[off+1]=color[1]; d[off+2]=color[2]; d[off+3]=color[3];
+    queue.push([x-1,y],[x+1,y],[x,y-1],[x,y+1]);
+  }
+  dataCtx.putImageData(imgData, 0, 0);
+}
+
+function colEq(a, b) { return a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]; }
+
+function bresenham(x0, y0, x1, y1) {
+  const dx = Math.abs(x1-x0), dy = Math.abs(y1-y0);
+  const sx = x0<x1?1:-1, sy = y0<y1?1:-1;
+  let err = dx - dy;
+  while (true) {
+    applyTool(x0, y0);
+    if (x0===x1 && y0===y1) break;
+    const e2 = 2*err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+
+// --- Redraw ---
+function redrawEditor() {
+  editorCtx.clearRect(0, 0, editorEl.width, editorEl.height);
+  // Checker background
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      editorCtx.fillStyle = (x+y)%2===0 ? '#F5EDE5' : '#EDE5DD';
+      editorCtx.fillRect(x*CELL, y*CELL, CELL, CELL);
+    }
+  }
+  // Sprite data
+  editorCtx.imageSmoothingEnabled = false;
+  editorCtx.drawImage(dataCanvas, 0, 0, SIZE, SIZE, 0, 0, SIZE*CELL, SIZE*CELL);
+  // Grid
+  editorCtx.strokeStyle = 'rgba(107,75,58,0.15)';
+  editorCtx.lineWidth = 0.5;
+  for (let i = 0; i <= SIZE; i++) {
+    editorCtx.beginPath(); editorCtx.moveTo(i*CELL,0); editorCtx.lineTo(i*CELL,SIZE*CELL); editorCtx.stroke();
+    editorCtx.beginPath(); editorCtx.moveTo(0,i*CELL); editorCtx.lineTo(SIZE*CELL,i*CELL); editorCtx.stroke();
+  }
+  // Mirror line
+  if (mirror) {
+    editorCtx.strokeStyle = 'rgba(255,96,128,0.4)';
+    editorCtx.lineWidth = 2;
+    editorCtx.setLineDash([4,4]);
+    const mx = SIZE/2*CELL;
+    editorCtx.beginPath(); editorCtx.moveTo(mx,0); editorCtx.lineTo(mx,SIZE*CELL); editorCtx.stroke();
+    editorCtx.setLineDash([]);
+  }
+}
+
+// --- Mouse Events ---
+function mouseToPixel(e) {
+  const r = editorEl.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / CELL);
+  const y = Math.floor((e.clientY - r.top) / CELL);
+  return [Math.max(0,Math.min(SIZE-1,x)), Math.max(0,Math.min(SIZE-1,y))];
+}
+
+editorEl.addEventListener('mousedown', e => {
+  e.preventDefault();
+  const [px, py] = mouseToPixel(e);
+  if (tool === 'fill') {
+    pushHistory();
+    floodFill(px, py);
+    redrawEditor();
+    return;
+  }
+  if (tool === 'picker') {
+    const c = getPixel(px, py);
+    color = [...c];
+    updateCurrentColor();
+    return;
+  }
+  drawing = true;
+  pushHistory();
+  applyTool(px, py);
+  lastPx = px; lastPy = py;
+  redrawEditor();
+});
+
+editorEl.addEventListener('mousemove', e => {
+  const [px, py] = mouseToPixel(e);
+  document.getElementById('coords').textContent = `(${px}, ${py})`;
+  if (!drawing) return;
+  if (px !== lastPx || py !== lastPy) {
+    bresenham(lastPx, lastPy, px, py);
+    lastPx = px; lastPy = py;
+    redrawEditor();
+  }
+});
+
+editorEl.addEventListener('mouseup', () => { drawing = false; lastPx=-1; lastPy=-1; });
+editorEl.addEventListener('mouseleave', () => { drawing = false; lastPx=-1; lastPy=-1;
+  document.getElementById('coords').textContent = ''; });
+
+// --- History ---
+function pushHistory() {
+  const snap = dataCtx.getImageData(0, 0, SIZE, SIZE);
+  history = history.slice(0, hIdx + 1);
+  history.push(snap);
+  if (history.length > 60) history.shift();
+  hIdx = history.length - 1;
+}
+function undo() {
+  if (hIdx <= 0) return;
+  hIdx--;
+  dataCtx.putImageData(history[hIdx], 0, 0);
+  redrawEditor();
+}
+function redo() {
+  if (hIdx >= history.length - 1) return;
+  hIdx++;
+  dataCtx.putImageData(history[hIdx], 0, 0);
+  redrawEditor();
+}
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
+  if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); }
+});
+
+// --- Animation Preview ---
+const BEHAVIORS = [
+  {name:'待机', key:'idle', dur:3},
+  {name:'走路', key:'walk', dur:3},
+  {name:'待机', key:'idle', dur:2},
+  {name:'睡觉', key:'sleep', dur:3},
+];
+let animPhase = 0, behaviorIdx = 0, behaviorTimer = 0, lastTime = 0;
+
+function computeTransform(behavior, phase) {
+  const wave = Math.sin(phase * 2 * Math.PI);
+  let t = {ox:0, oy:0, sx:1, sy:1, rot:0};
+  switch (behavior) {
+    case 'idle':
+      t.oy = wave * 2; t.sy = 1 + wave*0.03; t.sx = 1 - wave*0.02; break;
+    case 'walk':
+      const b = Math.abs(wave);
+      t.oy = -b*3; t.sy = 1+b*0.08; t.sx = 1-b*0.05; break;
+    case 'sleep':
+      const s = Math.sin(phase * Math.PI);
+      t.sy = 1+s*0.05; t.oy = s*1.5; break;
+  }
+  return t;
+}
+
+function drawPreview(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+  const dt = (timestamp - lastTime) / 1000;
+  lastTime = timestamp;
+
+  animPhase += dt * 0.8;
+  if (animPhase > 1) animPhase -= 1;
+  behaviorTimer += dt;
+  if (behaviorTimer >= BEHAVIORS[behaviorIdx].dur) {
+    behaviorTimer = 0;
+    behaviorIdx = (behaviorIdx + 1) % BEHAVIORS.length;
+    document.getElementById('behavior-label').textContent = BEHAVIORS[behaviorIdx].name;
+  }
+
+  const bk = BEHAVIORS[behaviorIdx].key;
+  const tf = computeTransform(bk, animPhase);
+  const pw = previewEl.width, ph = previewEl.height;
+
+  previewCtx.clearRect(0, 0, pw, ph);
+  // Checker bg
+  for (let y = 0; y < ph; y += 8) for (let x = 0; x < pw; x += 8) {
+    previewCtx.fillStyle = ((x/8+y/8)%2===0) ? '#F0E8E0' : '#FFF8F0';
+    previewCtx.fillRect(x, y, 8, 8);
+  }
+
+  previewCtx.save();
+  previewCtx.translate(pw/2 + tf.ox*PV_SCALE, ph/2 + tf.oy*PV_SCALE + 8);
+  previewCtx.scale(tf.sx * PV_SCALE, tf.sy * PV_SCALE);
+  previewCtx.imageSmoothingEnabled = false;
+  previewCtx.drawImage(dataCanvas, -SIZE/2, -SIZE/2);
+  previewCtx.restore();
+
+  requestAnimationFrame(drawPreview);
+}
+
+// --- Templates ---
+function loadTemplate(name) {
+  pushHistory();
+  dataCtx.clearRect(0, 0, SIZE, SIZE);
+  switch (name) {
+    case 'blob': drawBlobTemplate(); break;
+    case 'cat': drawCatTemplate(); break;
+    case 'slime': drawSlimeTemplate(); break;
+  }
+  pushHistory();
+  redrawEditor();
+}
+
+function fillCircle(cx, cy, r, rgba) {
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    if ((x-cx)*(x-cx)+(y-cy)*(y-cy) <= r*r) setPixel(x, y, rgba);
+  }
+}
+
+function drawBlobTemplate() {
+  const body = [255,240,224,255], outline = [107,75,58,255];
+  const eye = [44,26,16,255], cheek = [255,176,176,160], mouth = [224,112,112,255];
+  fillCircle(16, 16, 10, outline);
+  fillCircle(16, 16, 9, body);
+  fillCircle(16, 24, 5, outline);
+  fillCircle(16, 24, 4, body);
+  // feet
+  fillCircle(13, 28, 2, outline); fillCircle(13, 28, 1.4, body);
+  fillCircle(19, 28, 2, outline); fillCircle(19, 28, 1.4, body);
+  // eyes
+  setPixel(13,14,eye); setPixel(14,14,eye); setPixel(13,15,eye); setPixel(14,15,eye);
+  setPixel(18,14,eye); setPixel(19,14,eye); setPixel(18,15,eye); setPixel(19,15,eye);
+  // highlights
+  setPixel(13,14,[255,255,255,200]); setPixel(18,14,[255,255,255,200]);
+  // cheeks
+  fillCircle(10, 17, 2, cheek); fillCircle(22, 17, 2, cheek);
+  // mouth
+  setPixel(15,19,mouth); setPixel(16,19,mouth);
+}
+
+function drawCatTemplate() {
+  const body = [255,224,200,255], outline = [107,75,58,255];
+  const eye = [44,26,16,255], nose = [255,160,160,255], whisker = [180,150,130,200];
+  fillCircle(16, 16, 9, outline);
+  fillCircle(16, 16, 8, body);
+  // ears (triangles)
+  for (let i = 0; i < 5; i++) {
+    setPixel(8+i, 8-i, outline); setPixel(9+i, 8-i, outline);
+    setPixel(22-i, 8-i, outline); setPixel(21-i, 8-i, outline);
+  }
+  for (let i = 0; i < 4; i++) {
+    setPixel(9+i, 8-i, [255,200,200,255]); setPixel(21-i, 8-i, [255,200,200,255]);
+  }
+  // eyes
+  setPixel(13,15,eye); setPixel(14,15,eye); setPixel(13,16,eye);
+  setPixel(19,15,eye); setPixel(18,15,eye); setPixel(19,16,eye);
+  setPixel(13,15,[255,255,255,180]);
+  setPixel(19,15,[255,255,255,180]);
+  // nose
+  setPixel(16,18,nose);
+  // whiskers
+  for (let i = 0; i < 4; i++) {
+    setPixel(7+i,17,whisker); setPixel(21-i,17,whisker);
+    setPixel(7+i,19,whisker); setPixel(21-i,19,whisker);
+  }
+  // body + feet
+  fillCircle(16, 25, 5, outline); fillCircle(16, 25, 4, body);
+  fillCircle(13, 29, 2, outline); fillCircle(13, 29, 1.3, body);
+  fillCircle(19, 29, 2, outline); fillCircle(19, 29, 1.3, body);
+}
+
+function drawSlimeTemplate() {
+  const body = [160,240,200,220], outline = [80,160,120,255];
+  const eye = [44,26,16,255], hi = [200,255,230,200];
+  // body blob
+  for (let y = 12; y < 28; y++) for (let x = 6; x < 26; x++) {
+    const dx = x-16, dy = y-22;
+    const r = 10 + Math.sin(x*0.5)*1.5 - (y<18?(18-y)*0.8:0);
+    if (dx*dx + dy*dy*1.5 <= r*r) setPixel(x, y, body);
+  }
+  // outline top
+  for (let x = 8; x < 24; x++) {
+    for (let y = 10; y < 28; y++) {
+      const c = getPixel(x,y);
+      if (c[3]>0 && getPixel(x,y-1)[3]===0) { setPixel(x,y,outline); break; }
+    }
+  }
+  // eyes
+  setPixel(13,18,eye); setPixel(14,18,eye); setPixel(13,19,eye);
+  setPixel(19,18,eye); setPixel(18,18,eye); setPixel(19,19,eye);
+  setPixel(13,18,[255,255,255,180]);
+  setPixel(19,18,[255,255,255,180]);
+  // highlight
+  fillCircle(12, 16, 2, hi);
+}
+
+// --- Save / Download ---
+function saveToServer() {
+  const url = dataCanvas.toDataURL('image/png');
+  fetch('/save', { method:'POST', body:url })
+    .then(r => r.json())
+    .then(d => {
+      if (d.status === 'ok') toast('已保存! 重启宠物即可看到新外形');
+      else toast('保存失败');
+    })
+    .catch(() => toast('保存失败,请检查服务器'));
+}
+
+function downloadPNG() {
+  const a = document.createElement('a');
+  a.download = 'pixelpet_sprite.png';
+  a.href = dataCanvas.toDataURL('image/png');
+  a.click();
+  toast('PNG 已下载');
+}
+
+function clearCanvas() {
+  if (!confirm('确定要清空画布吗?')) return;
+  pushHistory();
+  dataCtx.clearRect(0, 0, SIZE, SIZE);
+  pushHistory();
+  redrawEditor();
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// --- Load Existing ---
+function loadExisting() {
+  const img = new Image();
+  img.onload = () => {
+    dataCtx.clearRect(0, 0, SIZE, SIZE);
+    dataCtx.imageSmoothingEnabled = false;
+    dataCtx.drawImage(img, 0, 0, SIZE, SIZE);
+    pushHistory();
+    redrawEditor();
+    toast('已加载现有 Sprite');
+  };
+  img.onerror = () => {};
+  img.src = '/sprite?' + Date.now();
+}
+
+// --- Init ---
+function init() {
+  initPalette();
+  updateCurrentColor();
+  pushHistory();
+  redrawEditor();
+  requestAnimationFrame(drawPreview);
+  loadExisting();
+}
+init();
+</script>
+</body>
+</html>
