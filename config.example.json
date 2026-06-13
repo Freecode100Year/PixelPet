@@ -1,0 +1,25 @@
+{
+  "_comment": "复制本文件为 config.json 并填入你的信息。config.json 已被 .gitignore 忽略,不会泄露 token。",
+
+  "_llm_说明": "删掉整个 llm 块或把 base_url 留空 => 使用内置 RuleBrain(默认,离线可用)。云端填 OpenAI 兼容端点 + api_key;本地用 Ollama 见下。",
+  "llm": {
+    "base_url": "http://localhost:11434/v1",
+    "api_key": "",
+    "model": "qwen2.5:3b",
+    "max_tokens": 100,
+    "timeout_ms": 3000
+  },
+
+  "_github_说明": "存档每日备份到你自己的私有仓库。enabled=false 则仅本地存档。token 需要 repo 权限。",
+  "github": {
+    "enabled": false,
+    "owner": "your-github-username",
+    "repo": "my-pet-backup",
+    "path": "save.json",
+    "token": "",
+    "branch": "main"
+  },
+
+  "_打扰频率说明": "一天最多主动找你几次。过度活跃是桌面宠物被卸载的头号原因,建议 2~3。",
+  "max_proactive_per_day": 3
+}

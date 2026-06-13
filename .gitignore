@@ -1,0 +1,17 @@
+# 存档与配置含敏感信息(GitHub token / API key),绝不提交
+save.json
+config.json
+*.tmp
+
+# 编译产物
+pixelpet
+pixelpet.exe
+*.exe
+/dist/
+
+# Go
+/vendor/
+
+# 系统
+.DS_Store
+Thumbs.db
