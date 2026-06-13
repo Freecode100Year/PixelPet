@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"pixelpet/brain"
 	"pixelpet/pet"
+	"pixelpet/platform"
 	"fmt"
 	"image/color"
 	"math"
@@ -36,13 +37,24 @@ type menuItem struct {
 }
 
 var menuItems = []menuItem{
-	{"Feed", pet.ActionFeed},
-	{"Snack", pet.ActionSnack},
-	{"Play", pet.ActionPlay},
-	{"Clean", pet.ActionClean},
-	{"Sleep", pet.ActionSleep},
-	{"Heal", pet.ActionHeal},
-	{"Pat", pet.ActionComfort},
+	{"喂食", pet.ActionFeed},
+	{"零食", pet.ActionSnack},
+	{"玩耍", pet.ActionPlay},
+	{"清洁", pet.ActionClean},
+	{"睡觉", pet.ActionSleep},
+	{"治疗", pet.ActionHeal},
+	{"安慰", pet.ActionComfort},
+}
+
+type foodChoice struct {
+	label  string
+	foodID string
+}
+
+var foodChoices = []foodChoice{
+	{"肉类", "meat"},
+	{"蔬菜", "veggie"},
+	{"甜品", "sweet"},
 }
 
 type Game struct {
@@ -71,8 +83,14 @@ type Game struct {
 	fallProgress   float64
 
 	menuOpen       bool
+	feedMenuOpen   bool
+	ctxMenuOpen    bool
+	wantQuit       bool
+	hidden         bool
 	bubble         string
 	bubbleTimer    float64
+
+	trayEvents     <-chan platform.TrayEvent
 
 	fontFace       *text.GoTextFace
 	fontSmall      *text.GoTextFace
@@ -97,6 +115,9 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 
 	g.loadFont()
 
+	tip := fmt.Sprintf("PixelPet — %s", save.Identity.Name)
+	g.trayEvents = platform.RunTray(tip)
+
 	ebiten.SetWindowDecorated(false)
 	ebiten.SetWindowFloating(true)
 	ebiten.SetWindowSize(winW, winH)
@@ -113,7 +134,9 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 
 	op := &ebiten.RunGameOptions{}
 	op.ScreenTransparent = true
-	return ebiten.RunGameWithOptions(g, op)
+	err := ebiten.RunGameWithOptions(g, op)
+	platform.StopTray()
+	return err
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +144,47 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 // ---------------------------------------------------------------------------
 
 func (g *Game) Update() error {
+	if g.wantQuit {
+		return ebiten.Termination
+	}
+
+	// Handle system tray events
+	select {
+	case ev := <-g.trayEvents:
+		switch ev {
+		case platform.TrayToggle:
+			if g.hidden {
+				g.hidden = false
+				ebiten.SetWindowPosition(int(g.winX), int(g.winY))
+			} else {
+				g.hidden = true
+				ebiten.SetWindowPosition(-winW*2, -winH*2)
+			}
+		case platform.TrayQuit:
+			g.save.LastSeen = time.Now()
+			if g.onSave != nil {
+				g.onSave(g.save)
+			}
+			g.wantQuit = true
+		}
+		return nil
+	default:
+	}
+
 	now := time.Now()
+
+	// Fullscreen auto-hide: hide pet when user is in a fullscreen app
+	fs := platform.IsFullscreen()
+	if fs && !g.hidden {
+		g.hidden = true
+		ebiten.SetWindowPosition(-winW*2, -winH*2)
+	} else if !fs && g.hidden {
+		g.hidden = false
+		ebiten.SetWindowPosition(int(g.winX), int(g.winY))
+	}
+	if g.hidden {
+		return nil
+	}
 
 	if g.handleInput() {
 		return nil
@@ -144,8 +207,13 @@ func (g *Game) Update() error {
 		g.save.Faction.ApplyTransition(dt)
 		g.lastTick = now
 
+		if !g.save.Stats.Alive {
+			g.setBubble("……")
+			return nil
+		}
+
 		hour := now.Hour()
-		userIdle := false
+		userIdle := platform.IdleSeconds() > 120
 		switched := g.behavior.Update(&g.save.Stats, g.dragging, userIdle, hour, g.save.Personality)
 
 		if g.save.Stats.Hunger < 25 && g.bubble == "" {
@@ -193,6 +261,8 @@ func (g *Game) Update() error {
 		if g.onSave != nil {
 			g.onSave(g.save)
 		}
+		platform.UpdateTooltip(fmt.Sprintf("%s — 饱食%.0f 心情%.0f 健康%.0f",
+			g.save.Identity.Name, g.save.Stats.Hunger, g.save.Stats.Mood, g.save.Stats.Health))
 		g.lastAutoSave = now
 	}
 
@@ -200,12 +270,13 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
-	// 透明背景 — 不 Fill,让 ScreenTransparent 生效
 	anim := BuildAnimState(g.save, g.behavior.Current, g.behavior.Facing, g.phase, g.bubble)
 	g.renderer.Draw(screen, anim)
 	g.drawStatusIcons(screen, anim)
 	g.drawBubble(screen)
-	if g.menuOpen {
+	if g.ctxMenuOpen {
+		g.drawCtxMenu(screen)
+	} else if g.menuOpen {
 		g.drawMenu(screen)
 	}
 }
@@ -221,15 +292,65 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 func (g *Game) handleInput() bool {
 	mx, my := ebiten.CursorPosition()
 
+	// Right-click: toggle context menu (quit/about)
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) {
+		if g.ctxMenuOpen {
+			action := g.hitCtxMenu(mx, my)
+			if action == "quit" {
+				g.save.LastSeen = time.Now()
+				if g.onSave != nil {
+					g.onSave(g.save)
+				}
+				g.wantQuit = true
+				return true
+			}
+			g.ctxMenuOpen = false
+		} else {
+			g.ctxMenuOpen = true
+			g.menuOpen = false
+			g.feedMenuOpen = false
+		}
+		return true
+	}
+
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		if g.ctxMenuOpen {
+			action := g.hitCtxMenu(mx, my)
+			if action == "quit" {
+				g.save.LastSeen = time.Now()
+				if g.onSave != nil {
+					g.onSave(g.save)
+				}
+				g.wantQuit = true
+				return true
+			}
+			g.ctxMenuOpen = false
+			return true
+		}
 		if g.menuOpen {
+			if g.feedMenuOpen {
+				foodID := g.hitFoodMenu(mx, my)
+				if foodID != "" {
+					g.executeAction(pet.ActionFeed, foodID)
+					g.feedMenuOpen = false
+					g.menuOpen = false
+					return true
+				}
+				g.feedMenuOpen = false
+				return true
+			}
 			action := g.hitMenu(mx, my)
+			if action == pet.ActionFeed {
+				g.feedMenuOpen = true
+				return true
+			}
 			if action != "" {
-				g.executeAction(action)
+				g.executeAction(action, "")
 				g.menuOpen = false
 				return true
 			}
 			g.menuOpen = false
+			g.feedMenuOpen = false
 			return true
 		}
 		g.dragging = true
@@ -270,14 +391,17 @@ func (g *Game) handleInput() bool {
 		}
 		if wasDragging && !g.dragMoved {
 			g.menuOpen = !g.menuOpen
+			if !g.menuOpen {
+				g.feedMenuOpen = false
+			}
 			return true
 		}
 	}
 	return false
 }
 
-func (g *Game) executeAction(action string) {
-	result := g.save.Interact(action, "")
+func (g *Game) executeAction(action, foodID string) {
+	result := g.save.Interact(action, foodID)
 	var trigger string
 	if result.Accepted {
 		trigger = brain.TriggerClicked
@@ -306,11 +430,16 @@ func (g *Game) setBubble(msg string) {
 // ---------------------------------------------------------------------------
 
 const (
-	menuX     = 4
-	menuY     = 4
-	menuItemW = 50
-	menuItemH = 18
-	menuGap   = 2
+	menuX            = 4
+	menuItemW        = 50
+	menuItemH        = 18
+	menuGap          = 2
+	barStartY        = 4
+	barH             = 8
+	barGap           = 2
+	barLabelW        = 30
+	barW             = 90
+	statusBarsHeight = barStartY + 5*(barH+barGap)
 )
 
 var menuColors = []color.RGBA{
@@ -324,16 +453,38 @@ var menuColors = []color.RGBA{
 }
 
 func (g *Game) drawMenu(screen *ebiten.Image) {
+	vector.DrawFilledRect(screen, 0, 0, float32(winW), float32(winH), color.RGBA{0, 0, 0, 0x60}, false)
+	g.drawStatusBars(screen)
+
+	baseY := statusBarsHeight + 4
+
+	if g.feedMenuOpen {
+		fw := float32(menuItemW*2 + menuGap)
+		for i, fc := range foodChoices {
+			x := float32(menuX)
+			y := float32(baseY + i*(menuItemH+menuGap))
+			ci := i % len(menuColors)
+			vector.DrawFilledRect(screen, x, y, fw, float32(menuItemH), menuColors[ci], false)
+			vector.StrokeRect(screen, x, y, fw, float32(menuItemH), 1, colOutline, false)
+			if g.fontSmall != nil {
+				op := &text.DrawOptions{}
+				op.GeoM.Translate(float64(x)+4, float64(y)+2)
+				op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
+				text.Draw(screen, fc.label, g.fontSmall, op)
+			}
+		}
+		return
+	}
+
 	cols := 2
 	for i, item := range menuItems {
 		col := i % cols
 		row := i / cols
 		x := float32(menuX + col*(menuItemW+menuGap))
-		y := float32(menuY + row*(menuItemH+menuGap))
+		y := float32(baseY + row*(menuItemH+menuGap))
 		ci := i % len(menuColors)
 		vector.DrawFilledRect(screen, x, y, float32(menuItemW), float32(menuItemH), menuColors[ci], false)
 		vector.StrokeRect(screen, x, y, float32(menuItemW), float32(menuItemH), 1, colOutline, false)
-
 		if g.fontSmall != nil {
 			op := &text.DrawOptions{}
 			op.GeoM.Translate(float64(x)+4, float64(y)+2)
@@ -343,14 +494,109 @@ func (g *Game) drawMenu(screen *ebiten.Image) {
 	}
 }
 
+func (g *Game) drawStatusBars(screen *ebiten.Image) {
+	type bar struct {
+		label string
+		value float64
+		col   color.RGBA
+	}
+	bars := []bar{
+		{"饱食", g.save.Stats.Hunger, color.RGBA{0xFF, 0xA0, 0x60, 0xFF}},
+		{"心情", g.save.Stats.Mood, color.RGBA{0xFF, 0xD7, 0x00, 0xFF}},
+		{"健康", g.save.Stats.Health, color.RGBA{0xFF, 0x60, 0x60, 0xFF}},
+		{"精力", g.save.Stats.Energy, color.RGBA{0x60, 0xD0, 0xFF, 0xFF}},
+		{"清洁", g.save.Stats.Cleanline, color.RGBA{0x80, 0xFF, 0x80, 0xFF}},
+	}
+	bx := float32(menuX) + float32(barLabelW) + 2
+	for i, b := range bars {
+		y := float32(barStartY + i*(barH+barGap))
+		if g.fontSmall != nil {
+			op := &text.DrawOptions{}
+			op.GeoM.Translate(float64(menuX), float64(y)-1)
+			op.ColorScale.ScaleWithColor(color.RGBA{0xFF, 0xFF, 0xFF, 0xDD})
+			text.Draw(screen, b.label, g.fontSmall, op)
+		}
+		vector.DrawFilledRect(screen, bx, y, float32(barW), float32(barH), color.RGBA{0x40, 0x40, 0x40, 0xC0}, false)
+		fillW := float32(barW) * float32(b.value) / 100
+		if fillW < 0 {
+			fillW = 0
+		}
+		if fillW > float32(barW) {
+			fillW = float32(barW)
+		}
+		vector.DrawFilledRect(screen, bx, y, fillW, float32(barH), b.col, false)
+		vector.StrokeRect(screen, bx, y, float32(barW), float32(barH), 1, colOutline, false)
+	}
+}
+
 func (g *Game) hitMenu(mx, my int) string {
+	baseY := statusBarsHeight + 4
 	cols := 2
 	for i, item := range menuItems {
 		col := i % cols
 		row := i / cols
 		x := menuX + col*(menuItemW+menuGap)
-		y := menuY + row*(menuItemH+menuGap)
+		y := baseY + row*(menuItemH+menuGap)
 		if mx >= x && mx < x+menuItemW && my >= y && my < y+menuItemH {
+			return item.action
+		}
+	}
+	return ""
+}
+
+func (g *Game) hitFoodMenu(mx, my int) string {
+	baseY := statusBarsHeight + 4
+	w := menuItemW*2 + menuGap
+	for i, fc := range foodChoices {
+		x := menuX
+		y := baseY + i*(menuItemH+menuGap)
+		if mx >= x && mx < x+w && my >= y && my < y+menuItemH {
+			return fc.foodID
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// 右键菜单(退出)
+// ---------------------------------------------------------------------------
+
+type ctxItem struct {
+	label  string
+	action string
+}
+
+var ctxItems = []ctxItem{
+	{"退出", "quit"},
+}
+
+func (g *Game) drawCtxMenu(screen *ebiten.Image) {
+	vector.DrawFilledRect(screen, 0, 0, float32(winW), float32(winH), color.RGBA{0, 0, 0, 0x40}, false)
+	iw := float32(60)
+	ih := float32(20)
+	sx := float32(winW)/2 - iw/2
+	sy := float32(winH)/2 - float32(len(ctxItems))*ih/2
+	for i, item := range ctxItems {
+		y := sy + float32(i)*(ih+2)
+		vector.DrawFilledRect(screen, sx, y, iw, ih, color.RGBA{0xFF, 0x80, 0x80, 0xE0}, false)
+		vector.StrokeRect(screen, sx, y, iw, ih, 1, colOutline, false)
+		if g.fontSmall != nil {
+			op := &text.DrawOptions{}
+			op.GeoM.Translate(float64(sx)+4, float64(y)+3)
+			op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
+			text.Draw(screen, item.label, g.fontSmall, op)
+		}
+	}
+}
+
+func (g *Game) hitCtxMenu(mx, my int) string {
+	iw := 60
+	ih := 20
+	sx := winW/2 - iw/2
+	sy := winH/2 - len(ctxItems)*ih/2
+	for i, item := range ctxItems {
+		y := sy + i*(ih+2)
+		if mx >= sx && mx < sx+iw && my >= y && my < y+ih {
 			return item.action
 		}
 	}
@@ -365,21 +611,44 @@ func (g *Game) drawBubble(screen *ebiten.Image) {
 	if g.bubble == "" {
 		return
 	}
-	bx, by := float32(8), float32(winH-42)
-	bw, bh := float32(winW-16), float32(36)
+	lines := wrapText(g.bubble, 12)
+	if len(lines) > 3 {
+		lines[2] = string([]rune(lines[2])[:len([]rune(lines[2]))-1]) + "…"
+		lines = lines[:3]
+	}
+	lineH := 14.0
+	bh := float32(8 + len(lines)*int(lineH))
+	bx := float32(8)
+	by := float32(winH) - bh - 6
+	bw := float32(winW - 16)
 	vector.DrawFilledRect(screen, bx, by, bw, bh, color.RGBA{0xFF, 0xFF, 0xFF, 0xDD}, false)
 	vector.StrokeRect(screen, bx, by, bw, bh, 1, colOutline, false)
 
 	if g.fontFace != nil {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(float64(bx)+4, float64(by)+4)
-		op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
-		msg := g.bubble
-		if len([]rune(msg)) > 16 {
-			msg = string([]rune(msg)[:16]) + "…"
+		for i, line := range lines {
+			op := &text.DrawOptions{}
+			op.GeoM.Translate(float64(bx)+4, float64(by)+4+float64(i)*lineH)
+			op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
+			text.Draw(screen, line, g.fontFace, op)
 		}
-		text.Draw(screen, msg, g.fontFace, op)
 	}
+}
+
+func wrapText(s string, maxPerLine int) []string {
+	runes := []rune(s)
+	var lines []string
+	for len(runes) > 0 {
+		n := maxPerLine
+		if n > len(runes) {
+			n = len(runes)
+		}
+		lines = append(lines, string(runes[:n]))
+		runes = runes[n:]
+	}
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	return lines
 }
 
 // ---------------------------------------------------------------------------

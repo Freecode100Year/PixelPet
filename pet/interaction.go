@@ -66,7 +66,18 @@ func (s *SaveData) handleFeed(action, foodID string) InteractionResult {
 	gain := 25.0
 	if action == ActionSnack {
 		gain = 10.0
-		s.Stats.Mood += 5 // 零食提升心情但加重一点点不健康
+		s.Stats.Mood += 5
+	} else {
+		switch foodID {
+		case "meat":
+			gain = 30.0
+		case "veggie":
+			gain = 20.0
+			s.Stats.Health += 3
+		case "sweet":
+			gain = 15.0
+			s.Stats.Mood += 8
+		}
 	}
 	if s.HasQuirk("food_hoarder") {
 		gain *= 0.8 // 藏起来一部分
