@@ -2,14 +2,15 @@ package render
 
 import (
 	"bytes"
-	"pixelpet/brain"
-	"pixelpet/pet"
-	"pixelpet/platform"
 	"fmt"
 	"image/color"
 	"math"
 	"math/rand"
 	"os"
+	"pixelpet/brain"
+	"pixelpet/locale"
+	"pixelpet/pet"
+	"pixelpet/platform"
 	"runtime"
 	"time"
 
@@ -20,11 +21,11 @@ import (
 )
 
 const (
-	winW         = 160
-	winH         = 180
-	groundMargin = 60
-	walkSpeed    = 0.8
-	tickEvery    = time.Second
+	winW          = 160
+	winH          = 180
+	groundMargin  = 60
+	walkSpeed     = 0.8
+	tickEvery     = time.Second
 	autoSaveEvery = 5 * time.Minute
 	bubbleDuration = 4.0
 )
@@ -32,29 +33,29 @@ const (
 func WindowSize() (int, int) { return winW, winH }
 
 type menuItem struct {
-	label  string
-	action string
+	labelKey string
+	action   string
 }
 
 var menuItems = []menuItem{
-	{"喂食", pet.ActionFeed},
-	{"零食", pet.ActionSnack},
-	{"玩耍", pet.ActionPlay},
-	{"清洁", pet.ActionClean},
-	{"睡觉", pet.ActionSleep},
-	{"治疗", pet.ActionHeal},
-	{"安慰", pet.ActionComfort},
+	{"menu_feed", pet.ActionFeed},
+	{"menu_snack", pet.ActionSnack},
+	{"menu_play", pet.ActionPlay},
+	{"menu_clean", pet.ActionClean},
+	{"menu_sleep", pet.ActionSleep},
+	{"menu_heal", pet.ActionHeal},
+	{"menu_comfort", pet.ActionComfort},
 }
 
 type foodChoice struct {
-	label  string
-	foodID string
+	labelKey string
+	foodID   string
 }
 
 var foodChoices = []foodChoice{
-	{"肉类", "meat"},
-	{"蔬菜", "veggie"},
-	{"甜品", "sweet"},
+	{"food_meat", "meat"},
+	{"food_veggie", "veggie"},
+	{"food_sweet", "sweet"},
 }
 
 type Game struct {
@@ -65,36 +66,37 @@ type Game struct {
 	limiter  *pet.ProactiveLimiter
 	onSave   func(*pet.SaveData)
 
-	winX, winY     float64
+	winX, winY       float64
 	screenW, screenH int
-	phase          float64
-	lastTick       time.Time
-	lastAutoSave   time.Time
-	rng            *rand.Rand
+	phase            float64
+	lastTick         time.Time
+	lastAutoSave     time.Time
+	rng              *rand.Rand
 
-	dragging       bool
-	dragStartX     int
-	dragStartY     int
-	dragMoved      bool
+	dragging   bool
+	dragStartX int
+	dragStartY int
+	dragMoved  bool
 
-	falling        bool
-	fallFrom       float64
-	fallTarget     float64
-	fallProgress   float64
+	falling      bool
+	fallFrom     float64
+	fallTarget   float64
+	fallProgress float64
 
-	menuOpen       bool
-	feedMenuOpen   bool
-	ctxMenuOpen    bool
-	wantQuit       bool
-	hidden         bool
-	bubble         string
-	bubbleTimer    float64
+	menuOpen     bool
+	feedMenuOpen bool
+	ctxMenuOpen  bool
+	wantQuit     bool
+	hidden       bool
+	deathHandled bool
+	bubble       string
+	bubbleTimer  float64
 
-	trayEvents     <-chan platform.TrayEvent
+	trayEvents <-chan platform.TrayEvent
 
-	fontFace       *text.GoTextFace
-	fontSmall      *text.GoTextFace
-	fontLoaded     bool
+	fontFace  *text.GoTextFace
+	fontSmall *text.GoTextFace
+	fontLoaded bool
 }
 
 func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave func(*pet.SaveData)) error {
@@ -102,15 +104,22 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 	seed := now.UnixNano()
 
 	g := &Game{
-		save:     save,
-		mind:     mind,
-		renderer: renderer,
-		behavior: pet.NewBehavior(seed),
-		limiter:  pet.NewProactiveLimiter(3),
-		onSave:   onSave,
-		rng:      rand.New(rand.NewSource(seed)),
-		lastTick: now,
+		save:         save,
+		mind:         mind,
+		renderer:     renderer,
+		behavior:     pet.NewBehavior(seed),
+		limiter:      pet.NewProactiveLimiter(3),
+		onSave:       onSave,
+		rng:          rand.New(rand.NewSource(seed)),
+		lastTick:     now,
 		lastAutoSave: now,
+	}
+
+	if !save.Stats.Alive {
+		g.deathHandled = true
+		g.behavior.Current = pet.BehaviorDead
+		g.bubble = locale.T("death_farewell")
+		g.bubbleTimer = 30
 	}
 
 	g.loadFont()
@@ -121,7 +130,7 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 	ebiten.SetWindowDecorated(false)
 	ebiten.SetWindowFloating(true)
 	ebiten.SetWindowSize(winW, winH)
-	ebiten.SetWindowTitle("DeskPet")
+	ebiten.SetWindowTitle("PixelPet")
 	ebiten.SetWindowMousePassthrough(false)
 
 	m := ebiten.Monitor()
@@ -139,16 +148,11 @@ func RunWindow(save *pet.SaveData, mind brain.Brain, renderer Renderer, onSave f
 	return err
 }
 
-// ---------------------------------------------------------------------------
-// Ebitengine 三件套
-// ---------------------------------------------------------------------------
-
 func (g *Game) Update() error {
 	if g.wantQuit {
 		return ebiten.Termination
 	}
 
-	// Handle system tray events
 	select {
 	case ev := <-g.trayEvents:
 		switch ev {
@@ -173,7 +177,6 @@ func (g *Game) Update() error {
 
 	now := time.Now()
 
-	// Fullscreen auto-hide: hide pet when user is in a fullscreen app
 	fs := platform.IsFullscreen()
 	if fs && !g.hidden {
 		g.hidden = true
@@ -207,8 +210,29 @@ func (g *Game) Update() error {
 		g.save.Faction.ApplyTransition(dt)
 		g.lastTick = now
 
+		realAge := int(now.Sub(g.save.Birthday).Hours() / 24)
+		if realAge > g.save.Stats.AgeDays {
+			g.save.Stats.AgeDays = realAge
+		}
+
 		if !g.save.Stats.Alive {
-			g.setBubble("……")
+			if !g.deathHandled {
+				g.deathHandled = true
+				g.behavior.Current = pet.BehaviorDead
+				g.save.Graveyard = append(g.save.Graveyard, pet.Tombstone{
+					Name:    g.save.Identity.Name,
+					AgeDays: g.save.Stats.AgeDays,
+					Faction: g.save.Faction.Alignment,
+					DiedAt:  now,
+					Epitaph: locale.T("epitaph_default"),
+				})
+				g.bubble = locale.T("death_farewell")
+				g.bubbleTimer = 30
+				g.save.LastSeen = now
+				if g.onSave != nil {
+					g.onSave(g.save)
+				}
+			}
 			return nil
 		}
 
@@ -261,8 +285,11 @@ func (g *Game) Update() error {
 		if g.onSave != nil {
 			g.onSave(g.save)
 		}
-		platform.UpdateTooltip(fmt.Sprintf("%s — 饱食%.0f 心情%.0f 健康%.0f",
-			g.save.Identity.Name, g.save.Stats.Hunger, g.save.Stats.Mood, g.save.Stats.Health))
+		platform.UpdateTooltip(fmt.Sprintf("%s — %s%.0f %s%.0f %s%.0f",
+			g.save.Identity.Name,
+			locale.T("stat_hunger"), g.save.Stats.Hunger,
+			locale.T("stat_mood"), g.save.Stats.Mood,
+			locale.T("stat_health"), g.save.Stats.Health))
 		g.lastAutoSave = now
 	}
 
@@ -285,14 +312,9 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	return winW, winH
 }
 
-// ---------------------------------------------------------------------------
-// 输入处理
-// ---------------------------------------------------------------------------
-
 func (g *Game) handleInput() bool {
 	mx, my := ebiten.CursorPosition()
 
-	// Right-click: toggle context menu (quit/about)
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) {
 		if g.ctxMenuOpen {
 			action := g.hitCtxMenu(mx, my)
@@ -390,9 +412,11 @@ func (g *Game) handleInput() bool {
 			return true
 		}
 		if wasDragging && !g.dragMoved {
-			g.menuOpen = !g.menuOpen
-			if !g.menuOpen {
-				g.feedMenuOpen = false
+			if g.save.Stats.Alive {
+				g.menuOpen = !g.menuOpen
+				if !g.menuOpen {
+					g.feedMenuOpen = false
+				}
 			}
 			return true
 		}
@@ -418,16 +442,12 @@ func (g *Game) executeAction(action, foodID string) {
 }
 
 func (g *Game) setBubble(msg string) {
-	if msg == "" || msg == "……" {
+	if msg == "" || msg == "..." {
 		return
 	}
 	g.bubble = msg
 	g.bubbleTimer = bubbleDuration
 }
-
-// ---------------------------------------------------------------------------
-// 菜单绘制与碰撞
-// ---------------------------------------------------------------------------
 
 const (
 	menuX            = 4
@@ -470,7 +490,7 @@ func (g *Game) drawMenu(screen *ebiten.Image) {
 				op := &text.DrawOptions{}
 				op.GeoM.Translate(float64(x)+4, float64(y)+2)
 				op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
-				text.Draw(screen, fc.label, g.fontSmall, op)
+				text.Draw(screen, locale.T(fc.labelKey), g.fontSmall, op)
 			}
 		}
 		return
@@ -489,23 +509,23 @@ func (g *Game) drawMenu(screen *ebiten.Image) {
 			op := &text.DrawOptions{}
 			op.GeoM.Translate(float64(x)+4, float64(y)+2)
 			op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
-			text.Draw(screen, item.label, g.fontSmall, op)
+			text.Draw(screen, locale.T(item.labelKey), g.fontSmall, op)
 		}
 	}
 }
 
 func (g *Game) drawStatusBars(screen *ebiten.Image) {
 	type bar struct {
-		label string
-		value float64
-		col   color.RGBA
+		labelKey string
+		value    float64
+		col      color.RGBA
 	}
 	bars := []bar{
-		{"饱食", g.save.Stats.Hunger, color.RGBA{0xFF, 0xA0, 0x60, 0xFF}},
-		{"心情", g.save.Stats.Mood, color.RGBA{0xFF, 0xD7, 0x00, 0xFF}},
-		{"健康", g.save.Stats.Health, color.RGBA{0xFF, 0x60, 0x60, 0xFF}},
-		{"精力", g.save.Stats.Energy, color.RGBA{0x60, 0xD0, 0xFF, 0xFF}},
-		{"清洁", g.save.Stats.Cleanline, color.RGBA{0x80, 0xFF, 0x80, 0xFF}},
+		{"stat_hunger", g.save.Stats.Hunger, color.RGBA{0xFF, 0xA0, 0x60, 0xFF}},
+		{"stat_mood", g.save.Stats.Mood, color.RGBA{0xFF, 0xD7, 0x00, 0xFF}},
+		{"stat_health", g.save.Stats.Health, color.RGBA{0xFF, 0x60, 0x60, 0xFF}},
+		{"stat_energy", g.save.Stats.Energy, color.RGBA{0x60, 0xD0, 0xFF, 0xFF}},
+		{"stat_clean", g.save.Stats.Cleanline, color.RGBA{0x80, 0xFF, 0x80, 0xFF}},
 	}
 	bx := float32(menuX) + float32(barLabelW) + 2
 	for i, b := range bars {
@@ -514,7 +534,7 @@ func (g *Game) drawStatusBars(screen *ebiten.Image) {
 			op := &text.DrawOptions{}
 			op.GeoM.Translate(float64(menuX), float64(y)-1)
 			op.ColorScale.ScaleWithColor(color.RGBA{0xFF, 0xFF, 0xFF, 0xDD})
-			text.Draw(screen, b.label, g.fontSmall, op)
+			text.Draw(screen, locale.T(b.labelKey), g.fontSmall, op)
 		}
 		vector.DrawFilledRect(screen, bx, y, float32(barW), float32(barH), color.RGBA{0x40, 0x40, 0x40, 0xC0}, false)
 		fillW := float32(barW) * float32(b.value) / 100
@@ -557,17 +577,13 @@ func (g *Game) hitFoodMenu(mx, my int) string {
 	return ""
 }
 
-// ---------------------------------------------------------------------------
-// 右键菜单(退出)
-// ---------------------------------------------------------------------------
-
 type ctxItem struct {
-	label  string
-	action string
+	labelKey string
+	action   string
 }
 
 var ctxItems = []ctxItem{
-	{"退出", "quit"},
+	{"ctx_quit", "quit"},
 }
 
 func (g *Game) drawCtxMenu(screen *ebiten.Image) {
@@ -584,7 +600,7 @@ func (g *Game) drawCtxMenu(screen *ebiten.Image) {
 			op := &text.DrawOptions{}
 			op.GeoM.Translate(float64(sx)+4, float64(y)+3)
 			op.ColorScale.ScaleWithColor(color.RGBA{0x33, 0x22, 0x11, 0xFF})
-			text.Draw(screen, item.label, g.fontSmall, op)
+			text.Draw(screen, locale.T(item.labelKey), g.fontSmall, op)
 		}
 	}
 }
@@ -603,17 +619,13 @@ func (g *Game) hitCtxMenu(mx, my int) string {
 	return ""
 }
 
-// ---------------------------------------------------------------------------
-// 气泡
-// ---------------------------------------------------------------------------
-
 func (g *Game) drawBubble(screen *ebiten.Image) {
 	if g.bubble == "" {
 		return
 	}
 	lines := wrapText(g.bubble, 12)
 	if len(lines) > 3 {
-		lines[2] = string([]rune(lines[2])[:len([]rune(lines[2]))-1]) + "…"
+		lines[2] = string([]rune(lines[2])[:len([]rune(lines[2]))-1]) + "..."
 		lines = lines[:3]
 	}
 	lineH := 14.0
@@ -650,10 +662,6 @@ func wrapText(s string, maxPerLine int) []string {
 	}
 	return lines
 }
-
-// ---------------------------------------------------------------------------
-// 状态图标
-// ---------------------------------------------------------------------------
 
 func (g *Game) drawStatusIcons(screen *ebiten.Image, st AnimState) {
 	pr, ok := g.renderer.(*PixelRenderer)
@@ -699,10 +707,6 @@ func (g *Game) drawIcon(screen, ico *ebiten.Image, x, y, scale float64) {
 	screen.DrawImage(ico, op)
 }
 
-// ---------------------------------------------------------------------------
-// 字体加载(CJK 系统字体)
-// ---------------------------------------------------------------------------
-
 func (g *Game) loadFont() {
 	var paths []string
 	switch runtime.GOOS {
@@ -739,8 +743,8 @@ func (g *Game) loadFont() {
 		g.fontFace = &text.GoTextFace{Source: source, Size: 11}
 		g.fontSmall = &text.GoTextFace{Source: source, Size: 10}
 		g.fontLoaded = true
-		fmt.Println("字体加载成功:", p)
+		fmt.Println("font loaded:", p)
 		return
 	}
-	fmt.Println("警告:未找到系统字体,文本将不显示。")
+	fmt.Println("warning: no system font found, text will not display.")
 }

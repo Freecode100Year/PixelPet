@@ -5,45 +5,34 @@ import (
 	"time"
 )
 
-// ============================================================================
-// 出生系统 —— 孵化一只新宠物。
-//
-// 性格七轴随机摇骰子 + 怪癖随机抽取 = 每只独一无二。
-// 这是"我的宠物"感的起点:它的本性不是你设计的,是它生来如此。
-// ============================================================================
-
-// 怪癖池 —— 出生时随机抽 1~3 个。这些是"自主+不完美"的具体载体。
 var quirkPool = []Quirk{
-	{ID: "picky_eater", Name: "挑食,讨厌某种食物"},
-	{ID: "scared_of_fast_cursor", Name: "怕鼠标快速晃动"},
-	{ID: "weird_sleeper", Name: "睡姿很奇怪"},
-	{ID: "night_owl", Name: "夜猫子,深夜特别精神"},
-	{ID: "early_bird", Name: "早起鸟,清晨最活跃"},
-	{ID: "attention_seeker", Name: "爱装病求关注"},
-	{ID: "food_hoarder", Name: "喜欢藏食物"},
-	{ID: "cuddle_bug", Name: "特别爱蹭人"},
-	{ID: "drama_queen", Name: "一点小事反应很大"},
-	{ID: "explorer", Name: "爱到处乱走探索"},
-	{ID: "shy", Name: "怕生,陌生操作会躲"},
-	{ID: "show_off", Name: "爱炫耀,喜欢被夸"},
+	{ID: "picky_eater", Name: "Picky eater, hates certain foods"},
+	{ID: "scared_of_fast_cursor", Name: "Scared of fast cursor movement"},
+	{ID: "weird_sleeper", Name: "Sleeps in weird positions"},
+	{ID: "night_owl", Name: "Night owl, energetic after dark"},
+	{ID: "early_bird", Name: "Early bird, most active at dawn"},
+	{ID: "attention_seeker", Name: "Fakes illness for attention"},
+	{ID: "food_hoarder", Name: "Likes to hoard food"},
+	{ID: "cuddle_bug", Name: "Loves to snuggle"},
+	{ID: "drama_queen", Name: "Overreacts to everything"},
+	{ID: "explorer", Name: "Loves to wander around"},
+	{ID: "shy", Name: "Shy around new things"},
+	{ID: "show_off", Name: "Show-off, loves compliments"},
 }
 
-// BirthOptions 玩家在孵化时可指定的选项。
 type BirthOptions struct {
-	Name            string // 留空则用默认
-	Gender          string // 留空则 agender
-	Pronoun         string // 留空则随 Gender
-	InitialFaction  string // 玩家初始选择天使/恶魔阵营(必选其一)
-	SpriteMode      string // pixel(默认)/ ascii / custom
+	Name             string
+	Gender           string
+	Pronoun          string
+	InitialFaction   string
+	SpriteMode       string
 	CustomSpritePath string
 }
 
-// Hatch 孵化一只新宠物,返回全新存档。
 func Hatch(opts BirthOptions, seed int64) *SaveData {
 	rng := rand.New(rand.NewSource(seed))
 	now := time.Now()
 
-	// --- 身份层:玩家可设,给默认 ---
 	name := opts.Name
 	if name == "" {
 		name = "Digital Pet"
@@ -57,7 +46,6 @@ func Hatch(opts BirthOptions, seed int64) *SaveData {
 		pronoun = pronounFor(gender)
 	}
 
-	// --- 本性层:七轴随机摇,这是出生定死的种子 ---
 	personality := Personality{
 		Kindness:  rng.Float64(),
 		Stability: rng.Float64(),
@@ -68,16 +56,13 @@ func Hatch(opts BirthOptions, seed int64) *SaveData {
 		Gluttony:  rng.Float64(),
 	}
 
-	// --- 怪癖:随机抽 1~3 个不重复 ---
 	quirks := pickQuirks(rng, 1+rng.Intn(3))
 
-	// --- 阵营层:玩家初始选择 ---
 	alignment := opts.InitialFaction
 	if alignment != FactionAngel && alignment != FactionDemon {
-		alignment = FactionAngel // 兜底
+		alignment = FactionAngel
 	}
 
-	// --- 外形 ---
 	mode := opts.SpriteMode
 	if mode == "" {
 		mode = SpritePixel
@@ -93,7 +78,7 @@ func Hatch(opts BirthOptions, seed int64) *SaveData {
 		Personality: personality,
 		Faction: Faction{
 			Alignment:   alignment,
-			Transition:  1.0, // 初始阵营无需转化,直接到位
+			Transition:  1.0,
 			SwitchCount: 0,
 		},
 		Stats: Stats{
@@ -102,7 +87,7 @@ func Hatch(opts BirthOptions, seed int64) *SaveData {
 			Cleanline: 100,
 			Health:    100,
 			Energy:    90,
-			Intimacy:  10, // 亲密度从低起步,要靠养
+			Intimacy:  10,
 			AgeDays:   0,
 			PoopCount: 0,
 			Alive:     true,
@@ -119,7 +104,6 @@ func Hatch(opts BirthOptions, seed int64) *SaveData {
 	}
 }
 
-// HasQuirk 查询宠物是否有某怪癖(行为系统用)。
 func (s *SaveData) HasQuirk(id string) bool {
 	for _, q := range s.Quirks {
 		if q.ID == id {

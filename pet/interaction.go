@@ -1,12 +1,6 @@
 package pet
 
-// ============================================================================
-// 交互系统 —— 玩家与宠物的互动。
-//
-// 关键设计:宠物会【拒绝】你。
-// 百分百服从的是工具,不是宠物。心情差时不吃饭、装睡、闹脾气 ——
-// 这种"不完美的自主"恰恰是生命感的来源。拒绝由性格 + 状态 + 怪癖共同决定。
-// ============================================================================
+import "pixelpet/locale"
 
 const (
 	ActionFeed    = "feed"
@@ -15,21 +9,19 @@ const (
 	ActionClean   = "clean"
 	ActionSleep   = "sleep"
 	ActionHeal    = "heal"
-	ActionComfort = "comfort" // 主动安慰(同理心高的宠物会在你低落时主动发起)
-	ActionNeglect = "neglect" // 非主动行为,由系统在长期无互动时记账
+	ActionComfort = "comfort"
+	ActionNeglect = "neglect"
 )
 
-// InteractionResult 一次互动的结果。
 type InteractionResult struct {
-	Accepted bool   // 宠物是否接受
-	Reaction string // 反应类型,供动画与台词系统使用("happy"/"refuse"/"sick"...)
-	Message  string // 可选的具体文本提示
+	Accepted bool
+	Reaction string
+	Message  string
 }
 
-// Interact 执行一次互动。会修改 Stats,触发性格漂移,并返回结果。
 func (s *SaveData) Interact(action string, foodID string) InteractionResult {
 	if !s.Stats.Alive {
-		return InteractionResult{Accepted: false, Reaction: "dead", Message: "……"}
+		return InteractionResult{Accepted: false, Reaction: "dead", Message: "..."}
 	}
 
 	switch action {
@@ -52,15 +44,13 @@ func (s *SaveData) Interact(action string, foodID string) InteractionResult {
 func (s *SaveData) handleFeed(action, foodID string) InteractionResult {
 	p := s.Personality
 
-	// 挑食怪癖 + 低贪吃:可能拒绝特定食物
 	if s.HasQuirk("picky_eater") && foodID == "veggie" && p.Gluttony < 0.5 {
 		return InteractionResult{Accepted: false, Reaction: "refuse",
-			Message: "才不要吃这个!"}
+			Message: locale.T("interact_refuse_food")}
 	}
-	// 已经很饱 + 不贪吃:拒绝
 	if s.Stats.Hunger > 85 && p.Gluttony < 0.4 {
 		return InteractionResult{Accepted: false, Reaction: "refuse",
-			Message: "吃不下了啦~"}
+			Message: locale.T("interact_too_full")}
 	}
 
 	gain := 25.0
@@ -80,7 +70,7 @@ func (s *SaveData) handleFeed(action, foodID string) InteractionResult {
 		}
 	}
 	if s.HasQuirk("food_hoarder") {
-		gain *= 0.8 // 藏起来一部分
+		gain *= 0.8
 	}
 	s.Stats.Hunger += gain
 	s.Stats.Mood += 3
@@ -93,20 +83,18 @@ func (s *SaveData) handleFeed(action, foodID string) InteractionResult {
 func (s *SaveData) handlePlay() InteractionResult {
 	p := s.Personality
 
-	// 太累 + 低活力:不想玩
 	if s.Stats.Energy < 20 && p.Energy < 0.5 {
 		return InteractionResult{Accepted: false, Reaction: "tired",
-			Message: "好累……不想动。"}
+			Message: locale.T("interact_too_tired")}
 	}
-	// 高冷(低忠诚低活力)有概率装作没兴趣 —— 但这里用确定性近似
 	if p.Loyalty < 0.3 && p.Energy < 0.3 && s.Stats.Mood > 40 {
 		return InteractionResult{Accepted: false, Reaction: "aloof",
-			Message: "……（懒得理你）"}
+			Message: locale.T("interact_aloof")}
 	}
 
 	s.Stats.Mood += 15
 	s.Stats.Energy -= 10
-	s.Stats.Intimacy += 1.5 // 陪玩提升亲密度
+	s.Stats.Intimacy += 1.5
 	clampAll(&s.Stats)
 	s.Personality.DriftFromCare(ActionPlay, s.Faction)
 
@@ -116,7 +104,7 @@ func (s *SaveData) handlePlay() InteractionResult {
 func (s *SaveData) handleClean() InteractionResult {
 	if s.Stats.PoopCount == 0 && s.Stats.Cleanline > 80 {
 		return InteractionResult{Accepted: true, Reaction: "neutral",
-			Message: "已经很干净啦。"}
+			Message: locale.T("interact_already_clean")}
 	}
 	s.Stats.PoopCount = 0
 	s.Stats.Cleanline = 100
@@ -127,10 +115,9 @@ func (s *SaveData) handleClean() InteractionResult {
 }
 
 func (s *SaveData) handleSleep() InteractionResult {
-	// 夜猫子怪癖:深夜不肯睡(实际应结合系统时间,这里给出钩子)
 	if s.HasQuirk("night_owl") {
 		return InteractionResult{Accepted: false, Reaction: "awake",
-			Message: "现在还不困嘛!"}
+			Message: locale.T("interact_not_sleepy")}
 	}
 	s.Stats.Energy = 100
 	s.Stats.Mood += 5
@@ -141,12 +128,11 @@ func (s *SaveData) handleSleep() InteractionResult {
 func (s *SaveData) handleHeal() InteractionResult {
 	if s.Stats.Health > 80 {
 		return InteractionResult{Accepted: true, Reaction: "neutral",
-			Message: "我很健康呀。"}
+			Message: locale.T("interact_healthy")}
 	}
 	s.Stats.Health += 30
-	s.Stats.Mood -= 5 // 打针不开心,但有必要
+	s.Stats.Mood -= 5
 	clampAll(&s.Stats)
-	// 生病时被照顾 -> 强烈提升忠诚(它记得你没放弃它)
 	s.Personality.DriftFromCare(ActionHeal, s.Faction)
 	s.Stats.Intimacy += 3
 	return InteractionResult{Accepted: true, Reaction: "grateful"}
@@ -160,7 +146,6 @@ func (s *SaveData) handleComfort() InteractionResult {
 	return InteractionResult{Accepted: true, Reaction: "warmed"}
 }
 
-// RegisterNeglect 由主循环在检测到长期无互动时调用,记账冷落代价。
 func (s *SaveData) RegisterNeglect() {
 	s.Stats.Intimacy -= 5
 	clampAll(&s.Stats)

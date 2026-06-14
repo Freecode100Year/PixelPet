@@ -55,7 +55,7 @@ func GenerateSprites() *SpriteSheet {
 		gear:   make(map[string]*ebiten.Image),
 		icons:  make(map[string]*ebiten.Image),
 	}
-	behaviors := []string{"idle", "walk", "sleep", "sick", "eat", "drag", "chase", "fall"}
+	behaviors := []string{"idle", "walk", "sleep", "sick", "eat", "drag", "chase", "fall", "dead"}
 	for _, stage := range []string{"egg", "baby", "child", "adult"} {
 		ss.frames[stage] = make(map[string][]*ebiten.Image)
 		for _, b := range behaviors {
@@ -188,6 +188,8 @@ func genAdult(behavior string) []*ebiten.Image {
 		return []*ebiten.Image{adultFrame("open", "smile", -1), adultFrame("open", "smile", 1)}
 	case "fall":
 		return []*ebiten.Image{adultFrame("surprised", "open", 0)}
+	case "dead":
+		return []*ebiten.Image{tombstoneFrame()}
 	default:
 		return []*ebiten.Image{adultFrame("open", "smile", 0)}
 	}
@@ -254,6 +256,8 @@ func genChild(behavior string) []*ebiten.Image {
 		return []*ebiten.Image{childFrame("sleep")}
 	case "sick":
 		return []*ebiten.Image{childFrame("sick")}
+	case "dead":
+		return []*ebiten.Image{tombstoneFrame()}
 	default:
 		return []*ebiten.Image{childFrame("open")}
 	}
@@ -291,6 +295,8 @@ func genBaby(behavior string) []*ebiten.Image {
 		return []*ebiten.Image{babyFrame(false), babyFrame(true)}
 	case "sleep":
 		return []*ebiten.Image{babySleep()}
+	case "dead":
+		return []*ebiten.Image{tombstoneFrame()}
 	default:
 		return []*ebiten.Image{babyFrame(false)}
 	}
@@ -328,6 +334,9 @@ func babySleep() *ebiten.Image {
 // ---------------------------------------------------------------------------
 
 func genEgg(behavior string) []*ebiten.Image {
+	if behavior == "dead" {
+		return []*ebiten.Image{tombstoneFrame()}
+	}
 	return []*ebiten.Image{eggFrame(0), eggFrame(1)}
 }
 
@@ -343,6 +352,39 @@ func eggFrame(variant int) *ebiten.Image {
 		vector.StrokeLine(img, 13, 12, 16, 14, 0.8, colEggCrack, false)
 		vector.StrokeLine(img, 16, 14, 18, 12, 0.8, colEggCrack, false)
 	}
+	return img
+}
+
+// ---------------------------------------------------------------------------
+// 墓碑 (tombstone) — 柔和的圆角小墓碑 + 光圈
+// ---------------------------------------------------------------------------
+
+func tombstoneFrame() *ebiten.Image {
+	img := ebiten.NewImage(32, 32)
+	stoneCol := color.RGBA{0xC0, 0xC0, 0xD0, 0xFF}
+	stoneOutline := color.RGBA{0x80, 0x80, 0x90, 0xFF}
+	grassCol := color.RGBA{0x70, 0xC0, 0x70, 0xFF}
+
+	vector.DrawFilledCircle(img, 16, 12, 8, stoneCol, false)
+	vector.DrawFilledRect(img, 8, 12, 16, 14, stoneCol, false)
+	vector.StrokeCircle(img, 16, 12, 8, 1, stoneOutline, false)
+	vector.StrokeRect(img, 8, 12, 16, 14, 1, stoneOutline, false)
+	vector.DrawFilledRect(img, 9, 12, 14, 2, stoneCol, false)
+
+	vector.StrokeLine(img, 16, 14, 16, 22, 1.5, stoneOutline, false)
+	vector.StrokeLine(img, 13, 17, 19, 17, 1.5, stoneOutline, false)
+
+	vector.StrokeCircle(img, 16, 4, 4, 1.2, colHalo, false)
+
+	vector.DrawFilledRect(img, 4, 26, 24, 4, grassCol, false)
+	vector.DrawFilledCircle(img, 8, 26, 2, grassCol, false)
+	vector.DrawFilledCircle(img, 16, 26, 2.5, grassCol, false)
+	vector.DrawFilledCircle(img, 24, 26, 2, grassCol, false)
+
+	flowerCol := color.RGBA{0xFF, 0xB0, 0xD0, 0xFF}
+	vector.DrawFilledCircle(img, 22, 24, 1.5, flowerCol, false)
+	vector.DrawFilledCircle(img, 10, 25, 1.2, flowerCol, false)
+
 	return img
 }
 

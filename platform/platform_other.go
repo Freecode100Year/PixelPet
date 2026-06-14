@@ -6,6 +6,10 @@ func IdleSeconds() float64 {
 	return 0
 }
 
+func SystemLanguage() string {
+	return "en"
+}
+
 func IsFullscreen() bool {
 	return false
 }

@@ -26,6 +26,10 @@ func IdleSeconds() float64 {
 	return float64(C.getIdleMs()) / 1000.0
 }
 
+func SystemLanguage() string {
+	return "en"
+}
+
 func IsFullscreen() bool {
 	return false
 }
