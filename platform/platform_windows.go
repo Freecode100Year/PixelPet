@@ -20,6 +20,8 @@ var (
 	procGetWindowRect2      = user32.NewProc("GetWindowRect")
 	procGetWindowLong       = user32.NewProc("GetWindowLongW")
 	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
+	procGetClassNameW       = user32.NewProc("GetClassNameW")
+	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
 )
 
 type lastInputInfo struct {
@@ -81,4 +83,33 @@ func IsFullscreen() bool {
 
 	return r.Left <= 0 && r.Top <= 0 &&
 		r.Right >= int32(sw) && r.Bottom >= int32(sh)
+}
+
+func IsDesktopShowing() bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	if fg == 0 {
+		return true
+	}
+	shell, _, _ := procGetShellWindow.Call()
+	desk, _, _ := procGetDesktopWindow.Call()
+	if fg == shell || fg == desk {
+		return true
+	}
+
+	buf := make([]uint16, 256)
+	procGetClassNameW.Call(fg, uintptr(unsafe.Pointer(&buf[0])), 256)
+	className := syscall.UTF16ToString(buf)
+	switch className {
+	case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+		return true
+	}
+
+	titleBuf := make([]uint16, 64)
+	procGetWindowTextW.Call(fg, uintptr(unsafe.Pointer(&titleBuf[0])), 64)
+	title := syscall.UTF16ToString(titleBuf)
+	if title == "PixelPet" {
+		return true
+	}
+
+	return false
 }

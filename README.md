@@ -43,7 +43,8 @@ go run . --hatch --sprite=ascii --ticks=6 --headless
 - 透明无边框置顶窗口，走动 = 移动窗口
 - 拖拽宠物 + 松手重力弹跳
 - 键鼠空闲检测：你离开它睡觉，你回来它抬头
-- 全屏应用自动隐藏：玩游戏 / 开会时不打扰（仅检测真正全屏窗口，不误判最大化窗口）
+- **桌面专属显示**：仅在桌面状态出现，打开任何应用窗口时自动隐藏，回到桌面自动回来——绝不打扰你工作
+- 全屏应用自动隐藏：玩游戏 / 看视频时不打扰（仅检测真正全屏窗口，不误判最大化窗口）
 - 系统托盘：左键显隐切换，右键退出
 - 深夜提醒你睡觉，一天最多主动找你 3 次
 
@@ -66,13 +67,17 @@ pixelpet/
 ├── main.go              入口：加载/恢复/孵化 + 启动
 ├── loop.go              无图形演示循环
 ├── pet/
-│   ├── types.go         SaveData 存档结构
-│   ├── state.go         状态衰减 + 离线结算（30分钟分步）
-│   ├── birth.go         孵化：性格种子 + 怪癖
-│   ├── drift.go         性格漂移 + 进化形态判定
-│   ├── interaction.go   喂/玩/清/治/安慰 + 拒绝逻辑
-│   ├── behavior.go      行为状态机 + 主动限频
-│   └── state_test.go    数值校准测试
+│   ├── types.go             SaveData 存档结构
+│   ├── state.go             状态衰减 + 离线结算（30分钟分步）
+│   ├── birth.go             孵化：性格种子 + 怪癖
+│   ├── drift.go             性格漂移 + 进化形态判定
+│   ├── interaction.go       喂/玩/清/治/安慰 + 拒绝逻辑
+│   ├── behavior.go          行为状态机 + 主动限频
+│   ├── state_test.go        数值校准测试
+│   ├── interaction_test.go  交互逻辑测试（24 cases）
+│   ├── behavior_test.go     行为状态机测试（12 cases）
+│   ├── birth_test.go        孵化系统测试（9 cases）
+│   └── drift_test.go        性格漂移 + 进化测试（19 cases）
 ├── brain/
 │   ├── brain.go         Brain 接口 + 性格→语气映射
 │   ├── rulebrain.go     内置台词库（180条，离线可用）
@@ -92,7 +97,7 @@ pixelpet/
 │   ├── editor.go        像素编辑器 HTTP 服务
 │   └── page.html        编辑器 Web UI
 ├── platform/
-│   ├── platform_windows.go  空闲 + 全屏检测 + 语言检测
+│   ├── platform_windows.go  空闲 + 全屏 + 桌面检测 + 语言检测
 │   ├── platform_darwin.go   macOS 空闲检测（CGO）
 │   ├── platform_linux.go    Linux 空闲检测（CGO + X11）
 │   ├── tray_windows.go      Win32 系统托盘
@@ -147,7 +152,7 @@ Linux 额外依赖：`libxss-dev`（空闲检测）、`libc6-dev libgl1-mesa-dev
 ## 技术栈
 
 - **Go** + [Ebitengine](https://ebitengine.org/)：像素渲染，透明置顶窗口，三平台原生
-- **Win32 API**：`GetLastInputInfo`（空闲检测）、`GetForegroundWindow` + `GetWindowLong`（全屏检测）、`Shell_NotifyIcon`（托盘）、`GetUserDefaultUILanguage`（语言检测）
+- **Win32 API**：`GetLastInputInfo`（空闲检测）、`GetForegroundWindow` + `GetWindowLong`（全屏检测）、`GetClassName` + `GetWindowText`（桌面状态检测）、`Shell_NotifyIcon`（托盘）、`GetUserDefaultUILanguage`（语言检测）
 - **macOS**：`CGEventSourceSecondsSinceLastEventType`（空闲检测）
 - **Linux/X11**：`XScreenSaverQueryInfo`（空闲检测）
 

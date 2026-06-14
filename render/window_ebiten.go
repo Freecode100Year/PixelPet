@@ -88,6 +88,7 @@ type Game struct {
 	ctxMenuOpen  bool
 	wantQuit     bool
 	hidden       bool
+	trayHidden   bool
 	deathHandled bool
 	bubble       string
 	bubbleTimer  float64
@@ -157,13 +158,7 @@ func (g *Game) Update() error {
 	case ev := <-g.trayEvents:
 		switch ev {
 		case platform.TrayToggle:
-			if g.hidden {
-				g.hidden = false
-				ebiten.SetWindowPosition(int(g.winX), int(g.winY))
-			} else {
-				g.hidden = true
-				ebiten.SetWindowPosition(-winW*2, -winH*2)
-			}
+			g.trayHidden = !g.trayHidden
 		case platform.TrayQuit:
 			g.save.LastSeen = time.Now()
 			if g.onSave != nil {
@@ -177,11 +172,11 @@ func (g *Game) Update() error {
 
 	now := time.Now()
 
-	fs := platform.IsFullscreen()
-	if fs && !g.hidden {
+	shouldHide := g.trayHidden || platform.IsFullscreen() || !platform.IsDesktopShowing()
+	if shouldHide && !g.hidden {
 		g.hidden = true
 		ebiten.SetWindowPosition(-winW*2, -winH*2)
-	} else if !fs && g.hidden {
+	} else if !shouldHide && g.hidden {
 		g.hidden = false
 		ebiten.SetWindowPosition(int(g.winX), int(g.winY))
 	}
@@ -646,13 +641,25 @@ func (g *Game) drawBubble(screen *ebiten.Image) {
 	}
 }
 
-func wrapText(s string, maxPerLine int) []string {
+func wrapText(s string, maxWidth int) []string {
 	runes := []rune(s)
 	var lines []string
 	for len(runes) > 0 {
-		n := maxPerLine
-		if n > len(runes) {
-			n = len(runes)
+		w := 0
+		n := 0
+		for n < len(runes) {
+			cw := 1
+			if runeWidth(runes[n]) == 2 {
+				cw = 2
+			}
+			if w+cw > maxWidth {
+				break
+			}
+			w += cw
+			n++
+		}
+		if n == 0 {
+			n = 1
 		}
 		lines = append(lines, string(runes[:n]))
 		runes = runes[n:]
@@ -661,6 +668,26 @@ func wrapText(s string, maxPerLine int) []string {
 		lines = []string{""}
 	}
 	return lines
+}
+
+func runeWidth(r rune) int {
+	if r >= 0x1100 &&
+		(r <= 0x115F || r == 0x2329 || r == 0x232A ||
+			(r >= 0x2E80 && r <= 0x303E) ||
+			(r >= 0x3040 && r <= 0x33BF) ||
+			(r >= 0x3400 && r <= 0x4DBF) ||
+			(r >= 0x4E00 && r <= 0xA4CF) ||
+			(r >= 0xA960 && r <= 0xA97C) ||
+			(r >= 0xAC00 && r <= 0xD7A3) ||
+			(r >= 0xF900 && r <= 0xFAFF) ||
+			(r >= 0xFE30 && r <= 0xFE6F) ||
+			(r >= 0xFF01 && r <= 0xFF60) ||
+			(r >= 0xFFE0 && r <= 0xFFE6) ||
+			(r >= 0x20000 && r <= 0x2FFFD) ||
+			(r >= 0x30000 && r <= 0x3FFFD)) {
+		return 2
+	}
+	return 1
 }
 
 func (g *Game) drawStatusIcons(screen *ebiten.Image, st AnimState) {

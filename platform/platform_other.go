@@ -13,3 +13,7 @@ func SystemLanguage() string {
 func IsFullscreen() bool {
 	return false
 }
+
+func IsDesktopShowing() bool {
+	return true
+}

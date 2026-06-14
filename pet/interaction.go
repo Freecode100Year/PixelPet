@@ -122,6 +122,7 @@ func (s *SaveData) handleSleep() InteractionResult {
 	s.Stats.Energy = 100
 	s.Stats.Mood += 5
 	clampAll(&s.Stats)
+	s.Personality.DriftFromCare(ActionSleep, s.Faction)
 	return InteractionResult{Accepted: true, Reaction: "sleepy"}
 }
 

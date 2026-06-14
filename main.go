@@ -145,7 +145,8 @@ func printBirthInfo(s *pet.SaveData) {
 		s.Personality.Loyalty, s.Personality.Empathy, s.Personality.Energy, s.Personality.Gluttony)
 	fmt.Print("  quirks: ")
 	for _, q := range s.Quirks {
-		fmt.Printf("[%s] ", q.Name)
+		name := locale.T("quirk_" + q.ID)
+		fmt.Printf("[%s] ", name)
 	}
 	fmt.Println()
 }

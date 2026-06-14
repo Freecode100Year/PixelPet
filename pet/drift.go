@@ -18,6 +18,9 @@ func (p *Personality) DriftFromCare(action string, f Faction) {
 	case ActionComfort:
 		nudge(&p.Empathy, +driftStep*1.5)
 		nudge(&p.Kindness, +driftStep)
+	case ActionSleep:
+		nudge(&p.Stability, +driftStep*0.5)
+		nudge(&p.Energy, -driftStep*0.5)
 	case ActionNeglect:
 		nudge(&p.Kindness, -driftStep*1.5)
 		nudge(&p.Loyalty, -driftStep*1.5)
